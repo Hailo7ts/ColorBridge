@@ -1,5 +1,4 @@
-import { useEffect, useState, useId } from "react";
-import { Link } from "react-router-dom";
+import { useState } from "react";
 
 
 
@@ -11,15 +10,17 @@ const ConvertPage = () => {
     name: '',
   });
 
+  //initialize  to closest matching color found
+    const [match, setMatch] = useState({
+    hex: '',
+    label: '',
+    name: '',
+  });
   //initialize state to brand selected default/initial -> valspar
     const [brand, setBrand] = useState("avery");
 
-  //initialize state to color type selected default/initial -> hex
-    const [colorType, setColorType] = useState("hex");
-
-  //initialize state to brand array default/initial -> empty array
-    const [brandArray, setBrandArray] = useState([]);
-  
+  //The convert form currently accepts HEX color values.
+  const colorType = "hex";
 
   //set values of color to input values
   const handleColorChange = e => {
@@ -32,40 +33,42 @@ const ConvertPage = () => {
 
   };
 
-  //set color value type
-  const handleColorTypeChange = e => {
-    setColorType(e.target.value);
-
-  };
-
   //function to convert hex/rgb to formatted object rgb 
   function getRGB(digitalColor) {
-		
-    
     let rgb = {
       r: 0,
       g: 0,
       b: 0  
     }
-		
-    //check if color is hex or rgb and convert to rgb object
-    if (!digitalColor.startsWith('rgb')) {
-      //color is hex remove # and format to rgb object
-      const cleaned = digitalColor.replace(/^#/, '');
-    
-      rgb.r = parseInt(cleaned.substring(0, 2), 16);
-      rgb.g = parseInt(cleaned.substring(2, 4), 16);
-      rgb.b = parseInt(cleaned.substring(4, 6), 16);
-    }else{
-      //color is rgb format remove rgb() and format to rgb object
-      rgb.r = parseInt(digitalColor.slice(4, 7))
-      rgb.g = parseInt(digitalColor.slice(9, 12))
-      rgb.b = parseInt(digitalColor.slice(14, 17))
+
+    const colorValue = String(digitalColor).trim();
+
+    if (colorValue.startsWith('rgb')) {
+      const values = colorValue.match(/[\d.]+/g);
+      if (values && values.length >= 3) {
+        rgb.r = parseInt(values[0], 10);
+        rgb.g = parseInt(values[1], 10);
+        rgb.b = parseInt(values[2], 10);
+      }
+    } else {
+      const cleaned = colorValue.replace(/^#/, '');
+      if (/^[0-9a-f]{6}$/i.test(cleaned)) {
+        rgb.r = parseInt(cleaned.substring(0, 2), 16);
+        rgb.g = parseInt(cleaned.substring(2, 4), 16);
+        rgb.b = parseInt(cleaned.substring(4, 6), 16);
+      }
     }
 
-    //return digital color as rgb object
     return rgb;
 	}
+
+  function rgbToHex(rgb) {
+    const toHex = value => Math.max(0, Math.min(255, Number(value) || 0))
+      .toString(16)
+      .padStart(2, '0');
+
+    return `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`;
+  }
 	 
 
   //3d euclidean distance function to find closest match
@@ -105,6 +108,7 @@ const ConvertPage = () => {
 
     //update color hex value to input for ui display
     setColor({ ...color, hex: color.colorCode });
+    setMatch({ hex: '', label: '', name: '' });
     
     //fetch brand selected and retrieve paint colors
     let url = `https://jpederson.com/colornerd/json/${brand}.json` 
@@ -112,65 +116,54 @@ const ConvertPage = () => {
     fetch(url)
 	    .then(response => response.json())
 	    .then(data => {
-        console.log(data)
         let colorBook = data
+        const nextBrandArray = []
+        const rgbConvertedColor = getRGB(color.colorCode)
 
         //check if brand uses hex if it does convert to rgb
-        if(colorBook[0].hex.startsWith('#')){
-          
-          //convert color to be rgb
-			    let rgbConvertedColor = getRGB(color.colorCode)
-          console.log(rgbConvertedColor)
-
-      
+        if(typeof colorBook[0]?.hex === 'string' && colorBook[0].hex.startsWith('#')){
           //loop through brand array and convert hex to rgb and add to brand array
           colorBook.map(colorBookColor => {
-          
             //convert color from hex to rgb add to brand array
             let convertedColor = getRGB(colorBookColor.hex)
             
             //add rgb to colorBookColor object
             colorBookColor['rgb'] = {r: convertedColor.r, g: convertedColor.g, b: convertedColor.b}
-            //console.log(colorBookColor.rgb)
 
             //add colorBookColor object to brand array
-            brandArray.push(colorBookColor)
-          
+            nextBrandArray.push(colorBookColor)
           })
 
-          console.log(brandArray)
-
           //call 3d euclidean distance function to find closest match
-          let closestMatch = euclideanDistance(rgbConvertedColor, brandArray)
-          console.log(closestMatch)
-
-          
-    console.log('Color:', color)
+          const closestMatch = euclideanDistance(rgbConvertedColor, nextBrandArray)
+          setMatch({
+            hex: typeof closestMatch?.hex === 'string'
+              ? closestMatch.hex
+              : rgbToHex(closestMatch?.rgb),
+            label: closestMatch?.label || '',
+            name: closestMatch?.name || '',
+          })
 	    } 
+      
       //if brand uses rgb then add to brand array
       else{        
-
         //loop through colorBook
         colorBook.map(colorBookColor => {
           //add rgb to colorBookColor object
           colorBookColor['rgb'] = {r: colorBookColor.hex.r, g: colorBookColor.hex.g, b: colorBookColor.hex.b}
             
           //add to brand array
-          brandArray.push(colorBookColor)
-          
+          nextBrandArray.push(colorBookColor)
         })
 
-          //targetColor = {}
-          //convert color to be rgb
-			    let rgbConvertedColor = getRGB(color.colorCode)
-
-          console.log(rgbConvertedColor)
-
           //call 3d euclidean distance function to find closest match
-          let closestMatch = euclideanDistance(rgbConvertedColor, brandArray)
-          console.log(closestMatch)
-
-        }
+          const closestMatch = euclideanDistance(rgbConvertedColor, nextBrandArray)
+          setMatch({
+            hex: rgbToHex(closestMatch?.rgb),
+            label: closestMatch?.label || '',
+            name: closestMatch?.name || '',
+          })
+      }
   })
 
       .catch(err => console.log(`Error in fetch: ${err}`))
@@ -181,8 +174,6 @@ const ConvertPage = () => {
 
   };
 
-  const brandSelectId = useId();
-    
     return (  
         <div className="bg-[#203162] min-h-screen"> 		
             
@@ -210,12 +201,21 @@ const ConvertPage = () => {
                 {/*if color hex NOT empty then display input color info forcard color*/}
                 {color.hex != "" &&
                 <div className="card lg:card-side w-1/3 bg-base-100  shadow-sm justify-center"
-                style={{ backgroundColor: color.hex }}>
-                      <div className="card-body">
+                >
+
+                      <div className="card-body w-1/2" style={{ backgroundColor: color.colorCode }}>
                         <h2 className="card-title">My Color!</h2>
-                        <p>{color.hex}</p>
+                        <p>{color.colorCode}</p>
                       </div>
-                    </div>
+                
+                      <div className="card-body w-1/2" style={{ backgroundColor: match.hex }}>
+                        <h2 className="card-title">My Color In Paint!</h2>
+                        <p>{match.hex}</p>
+                        {match.name && <p>{match.name}</p>}
+                        {match.label && <p>{match.label}</p>}
+                      </div>
+                
+                </div>
                 }
             </div>
 
